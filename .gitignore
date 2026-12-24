@@ -1,0 +1,10 @@
+.DS_Store
+.tool/
+.blood/
+*.app/
+*.o
+*.a
+engine.h
+icon.png
+tests
+*.zip

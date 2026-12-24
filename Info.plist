@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Sweeper</string>
+<key>CFBundleExecutable</key><string>Sweeper</string>
+<key>CFBundleIconFile</key><string>Sweeper.icns</string>
+<key>CFBundleIdentifier</key><string>io.github.lorenzopi.Sweeper</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.2</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+</dict></plist>

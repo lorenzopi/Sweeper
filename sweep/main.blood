@@ -1,0 +1,138 @@
+namespace sweep
+
+// Darwin provides a physical, same-volume traversal. Directories arrive twice.
+extern service Disk {
+    fn step(handle: u64) -> i32 = "aut_step"
+    fn allocated(handle: u64) -> u64 = "aut_allocated"
+    fn depth(handle: u64) -> u64 = "aut_depth"
+    fn record(handle: u64, size: u64, folder: i32) = "aut_record"
+    fn progress(handle: u64, count: u64, size: u64) -> i32 = "aut_progress"
+}
+
+@export("aut_scan")
+pub fn scan(handle: u64) -> u64 needs { Disk } {
+    let levels = Vec<u64>.new()
+    let total = 0u64
+    let count = 0u64
+    while true {
+        let kind = Disk.step(handle)
+        if kind == 0 { break }
+        if kind == 1 {
+            let d = Disk.depth(handle)
+            while levels.len() <= d { levels.push(0) }
+            levels[d] = total
+        }
+        if kind == 2 {
+            if levels.len() <= Disk.depth(handle) { return 0 }
+            let start = levels[Disk.depth(handle)]
+            let size = total - start
+            if Disk.depth(handle) == 1 || size >= 1000000 {
+                Disk.record(handle, size, 1)
+            }
+        } else if kind > 0 {
+            let bytes = Disk.allocated(handle)
+            total += bytes
+            if kind == 3 && (Disk.depth(handle) == 1 || bytes >= 1000000) {
+                Disk.record(handle, bytes, 0)
+            }
+        }
+        count += 1
+        if count % 8192 == 0 && Disk.progress(handle, count, total) == 0 { return 0 }
+    }
+    let _ = Disk.progress(handle, count, total)
+    total
+}
+
+pub fn split(weights: [u64]) -> u64 {
+    if weights.len() < 2 { return 0 }
+    let sum = 0u64
+    for w in weights { sum += w }
+    let part = 0u64
+    for i in 0..weights.len() - 1 {
+        part += weights[i]
+        if part >= sum / 2 {
+            if i > 0 && part - sum / 2 > sum / 2 - (part - weights[i]) { return i }
+            return i + 1
+        }
+    }
+    weights.len() - 1
+}
+
+test "balanced cut" {
+    assert split([6u64, 4, 3, 2]) == 1
+    assert split([4u64, 3, 2, 2, 1]) == 2
+}
+
+fn tiles(weights: [u64], mut boxes: [f64], x: f64, y: f64, w: f64, h: f64) {
+    if weights.len() == 1 {
+        boxes[0] = x
+        boxes[1] = y
+        boxes[2] = w
+        boxes[3] = h
+        return
+    }
+    let k = split(weights)
+    let total = 0u64
+    let prefix = 0u64
+    for i in 0..weights.len() {
+        total += weights[i]
+        if i < k { prefix += weights[i] }
+    }
+    let ratio = prefix.to_f64() / total.to_f64()
+    if w > h {
+        let cut = w * ratio
+        tiles(weights[0..k], mut boxes[0..k*4], x, y, cut, h)
+        tiles(weights[k..], mut boxes[k*4..], x+cut, y, w-cut, h)
+    } else {
+        let cut = h * ratio
+        tiles(weights[0..k], mut boxes[0..k*4], x, y, w, cut)
+        tiles(weights[k..], mut boxes[k*4..], x, y+cut, w, h-cut)
+    }
+}
+
+@export("aut_layout")
+pub fn layout(weights: [u64], mut boxes: [f64], w: f64, h: f64) {
+    if weights.len() == 0 || weights.len() > 128 || boxes.len() != weights.len()*4 { return }
+    for weight in weights { if weight == 0 { return } }
+    tiles(weights, mut boxes, 0.0, 0.0, w, h)
+}
+
+test "proportional tile area" {
+    let boxes = [0.0f64; 8]
+    tiles([3u64,1], mut boxes, 0.0, 0.0, 400.0, 200.0)
+    assert boxes[2] == 300.0 && boxes[4] == 300.0 && boxes[6] == 100.0
+}
+
+@export("aut_age")
+pub fn age(days: u64) -> u64 {
+    if days < 1 { return 0 }
+    if days < 7 { return 1 }
+    if days < 30 { return 2 }
+    if days < 180 { return 3 }
+    4
+}
+
+fn category(p: str) -> u64 {
+    if p.ends_with("/target/") || p.ends_with("/.build/") || p.ends_with("/DerivedData/") || p.ends_with("/.next/") || p.ends_with("/.godot/imported/") || p.ends_with("/build/") || p.ends_with("/dist/") { return 6 }
+    if p.ends_with("/node_modules/") { return 7 }
+    if p.ends_with("/.npm/") || p.ends_with("/.cache/uv/") || p.ends_with("/Caches/Homebrew/") || p.ends_with("/Caches/pip/") || p.ends_with("/.cargo/registry/") || p.ends_with("/.gradle/caches/") || p.ends_with("/.pnpm-store/") { return 8 }
+
+    if p.ends_with("/.claude/") || p.starts_with("/claude-") || p.ends_with("/Application Support/Claude/") { return 1 }
+    if p.ends_with("/.codex/") || p.ends_with("/Application Support/Codex/") { return 2 }
+    if p.ends_with("/.cursor/") || p.ends_with("/Application Support/Cursor/") { return 3 }
+    if p.ends_with("/.ollama/") { return 4 }
+    if p.ends_with("/.lmstudio/") || p.ends_with("/lm-studio/") || p.ends_with("/LM Studio/") { return 5 }
+    0
+}
+
+@export("aut_category")
+pub fn classify(path: [u8]) -> u64 {
+    let s = std.bytes.to_str(path) ?? ""
+    category(s)
+}
+
+test "cache and model classification" {
+    assert category("/Users/test/.cache/uv/") == 8
+    assert category("/Users/test/.ollama/") == 4
+    assert category("/code/target/") == 6
+}
